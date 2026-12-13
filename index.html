@@ -1,4 +1,13 @@
 <!DOCTYPE html>
+<!--
+  Casca Android do Sistema Meta Google (opcional)
+  Versão: 1.1
+  Data e hora da alteração: 12/12/2026 13:19
+  Histórico de versões (da mais nova para a mais antiga):
+    1.1 - 12/12/2026 13:19 - O aviso de instalação fica fixo: botão "Instalar aplicativo" (não redireciona mais sozinha no navegador);
+              se já estiver instalado, avisa e abre o painel; dentro do aplicativo instalado abre o painel direto.
+    1.0 - 11/12/2026 - Primeira versão: tela azul, manifesto, service worker e redirecionamento ao painel.
+-->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -10,31 +19,81 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
 html,body{height:100%;margin:0}
-body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0866FF;color:#fff;font-family:Arial,Helvetica,sans-serif;text-align:center;padding:24px}
-img{width:96px;height:96px;border-radius:22px}
-h1{font-size:20px;margin:0}
-p{margin:0;opacity:.9;font-size:15px}
-a.btn{display:none;background:#fff;color:#0A4FC4;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:12px;min-height:44px;box-sizing:border-box}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#0866FF;color:#fff;font-family:Arial,Helvetica,sans-serif;text-align:center;padding:24px;box-sizing:border-box}
+img{width:96px;height:96px;border-radius:22px;box-shadow:0 0 0 3px rgba(255,255,255,.9)}
+h1{font-size:21px;margin:0}
+p{margin:0;opacity:.95;font-size:15px;line-height:1.45;max-width:340px}
+button,a.btn{display:none;min-height:48px;box-sizing:border-box;border-radius:12px;font:700 16px Arial,Helvetica,sans-serif;padding:13px 22px;text-decoration:none;cursor:pointer;width:100%;max-width:320px}
+button#instalar{background:#fff;color:#0A4FC4;border:0}
+a.btn{background:transparent;color:#fff;border:2px solid rgba(255,255,255,.75)}
+.vis{display:inline-block !important}
+#manual{display:none;background:rgba(255,255,255,.16);border-radius:12px;padding:12px 14px;font-size:14px;max-width:340px;line-height:1.45}
 code{background:rgba(255,255,255,.18);padding:2px 6px;border-radius:6px}
 </style>
 </head>
 <body>
 <img src="icons/icon-192.png" alt="">
 <h1 id="nome">Sistema Meta Google</h1>
-<p id="msg">Abrindo o painel…</p>
-<a class="btn" id="abrir" href="#">Abrir painel</a>
+<p id="msg">Carregando…</p>
+<button id="instalar" type="button">Instalar aplicativo</button>
+<div id="manual"></div>
+<a class="btn" id="abrir" href="#">Abrir o painel agora</a>
 <script src="config.js"></script>
 <script>
 (function () {
-  var C = window.PAINEL_CASCA || {}, msg = document.getElementById('msg'), bt = document.getElementById('abrir');
-  document.getElementById('nome').textContent = C.NOME || 'Sistema Meta Google';
+  var C = window.PAINEL_CASCA || {}, $ = function (id) { return document.getElementById(id); };
+  var url = C.EXEC_URL || '', ok = /^https:\/\/script\.google\.com\/.+\/exec$/.test(url);
+  $('nome').textContent = C.NOME || 'Sistema Meta Google';
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
-  var ok = /^https:\/\/script\.google\.com\/.+\/exec$/.test(C.EXEC_URL || '');
-  if (!ok) { msg.innerHTML = 'Falta configurar: edite <code>config.js</code> e cole o URL do app da web (termina em /exec).'; return; }
-  bt.href = C.EXEC_URL; bt.style.display = 'inline-block';
-  if (location.hash === '#sem-redirecionar') { msg.textContent = 'Toque para abrir o painel.'; return; }
-  if (!navigator.onLine) { msg.textContent = 'Sem conexão com a internet.'; return; }
-  setTimeout(function () { location.replace(C.EXEC_URL); }, 350);
+  function guardar(v) { try { if (v) localStorage.setItem('casca_instalado', '1'); else localStorage.removeItem('casca_instalado'); } catch (e) {} }
+  function lembrado() { try { return localStorage.getItem('casca_instalado') === '1'; } catch (e) { return false; } }
+  function ir() { location.replace(url); }
+  var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  if (standalone) guardar(true);
+
+  if (!ok) { $('msg').innerHTML = 'Falta configurar: edite <code>config.js</code> e cole o URL do app da web (termina em /exec).'; return; }
+  $('abrir').href = url; $('abrir').classList.add('vis');
+
+  if (location.hash === '#sem-redirecionar') { $('msg').textContent = 'Toque para abrir o painel.'; return; }
+
+  // Dentro do aplicativo instalado: abre o painel direto.
+  if (standalone) {
+    $('msg').textContent = 'Abrindo o painel…';
+    if (!navigator.onLine) { $('msg').textContent = 'Sem conexão com a internet.'; return; }
+    setTimeout(ir, 350); return;
+  }
+
+  // No navegador: NÃO redireciona sozinha. Mantém o convite para instalar na tela.
+  var convite = null, resolvido = false;
+  $('msg').textContent = 'Instale o aplicativo no seu celular para abrir o painel com um toque.';
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); convite = e; resolvido = true; guardar(false);
+    $('instalar').classList.add('vis'); $('manual').style.display = 'none';
+  });
+  window.addEventListener('appinstalled', function () {
+    guardar(true); convite = null; resolvido = true;
+    $('instalar').classList.remove('vis'); $('manual').style.display = 'none';
+    $('msg').textContent = 'Aplicativo instalado! Agora abra pelo ícone na tela inicial.';
+  });
+  $('instalar').onclick = function () {
+    if (!convite) return;
+    convite.prompt();
+    convite.userChoice.then(function (r) {
+      if (r && r.outcome === 'accepted') { $('msg').textContent = 'Instalando… quando terminar, abra pelo ícone na tela inicial.'; }
+      convite = null; $('instalar').classList.remove('vis');
+    });
+  };
+  // Se o navegador não ofereceu instalar em ~2,5 s: ou já está instalado, ou precisa instalar pelo menu.
+  setTimeout(function () {
+    if (resolvido) return;
+    if (lembrado()) {
+      $('msg').textContent = 'O aplicativo já está instalado neste aparelho. Abrindo o painel…';
+      if (navigator.onLine) setTimeout(ir, 900);
+      return;
+    }
+    $('manual').style.display = 'block';
+    $('manual').innerHTML = 'Para instalar: toque no menu <b>⋮</b> do Chrome e em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>).<br>No iPhone: <b>Compartilhar</b> &gt; <b>Adicionar à Tela de Início</b>.';
+  }, 2500);
 })();
 </script>
 </body>
